@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0f766e"/>
+      <stop offset="100%" stop-color="#064e3b"/>
+    </linearGradient>
+    <linearGradient id="drop" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#34d399"/>
+      <stop offset="100%" stop-color="#10b981"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="112" fill="url(#bg)"/>
+  <!-- Fuel pump body -->
+  <rect x="132" y="112" width="184" height="276" rx="28" fill="#ffffff"/>
+  <!-- Screen -->
+  <rect x="160" y="144" width="128" height="84" rx="14" fill="#0f172a"/>
+  <!-- Price bars on screen -->
+  <rect x="178" y="168" width="92" height="14" rx="7" fill="#34d399"/>
+  <rect x="178" y="194" width="60" height="12" rx="6" fill="#94a3b8"/>
+  <!-- Base -->
+  <rect x="112" y="376" width="224" height="28" rx="14" fill="#e2e8f0"/>
+  <!-- Hose & nozzle -->
+  <path d="M316 176 h26 a22 22 0 0 1 22 22 v116 a22 22 0 0 0 44 0 v-98 l-24 -28" fill="none" stroke="#34d399" stroke-width="24" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Nozzle handle -->
+  <rect x="358" y="144" width="38" height="44" rx="12" transform="rotate(-35 377 166)" fill="#ffffff"/>
+  <!-- Location pin badge -->
+  <circle cx="224" cy="306" r="34" fill="url(#drop)"/>
+  <circle cx="224" cy="306" r="13" fill="#ffffff"/>
+</svg>

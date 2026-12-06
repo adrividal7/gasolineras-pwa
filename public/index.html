@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>Gasolineras España — Precios en tiempo real</title>
+  <meta name="description" content="Encuentra las gasolineras más baratas cerca de tu ubicación con precios oficiales del Ministerio." />
+  <meta name="theme-color" content="#0b1120" />
+
+  <!-- iOS PWA -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Gasolineras" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png" />
+
+  <!-- PWA Manifest & Icons -->
+  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
+
+  <!-- Leaflet Map (OpenStreetMap - 100% gratuito) -->
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app" id="app" data-view="split">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-row">
+        <div class="brand">
+          <img src="/icons/icon.svg" alt="" class="brand-icon" />
+          <div>
+            <h1>Gasolineras</h1>
+            <p class="subtitle" id="updatedLabel">Precios oficiales MITECO</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <button type="button" class="icon-btn" id="btnRefresh" title="Actualizar precios" aria-label="Actualizar precios">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 12a9 9 0 1 1-2.64-6.36" />
+              <polyline points="21 3 21 9 15 9" />
+            </svg>
+          </button>
+          <button type="button" class="gps-btn" id="btnLocate">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polygon points="3 11 22 2 13 21 11 13 3 11" />
+            </svg>
+            <span>Mi ubicación</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- City / Address Search -->
+      <form class="search-form" id="searchForm" autocomplete="off">
+        <svg class="search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8" />
+          <line x1="21" y1="21" x2="16.65" y2="16.65" />
+        </svg>
+        <input
+          type="search"
+          id="searchInput"
+          placeholder="Buscar ciudad, CP o dirección en España..."
+          aria-label="Buscar ubicación en España"
+        />
+        <button type="submit" class="search-go" id="btnSearch">Ir</button>
+      </form>
+
+      <!-- Fuel Selector -->
+      <div class="fuel-bar" id="fuelBar" role="tablist" aria-label="Tipo de combustible">
+        <button type="button" class="fuel-pill active" data-fuel="g95">95 E5</button>
+        <button type="button" class="fuel-pill" data-fuel="diesel">Diésel A</button>
+        <button type="button" class="fuel-pill" data-fuel="g98">98 E5</button>
+        <button type="button" class="fuel-pill" data-fuel="diesel_plus">Diésel+</button>
+        <button type="button" class="fuel-pill" data-fuel="glp">GLP</button>
+        <button type="button" class="fuel-pill" data-fuel="adblue">AdBlue</button>
+      </div>
+
+      <!-- Filters & View Switcher -->
+      <div class="controls-row">
+        <div class="controls-left">
+          <select id="radiusSelect" class="ctrl-select" aria-label="Radio de búsqueda">
+            <option value="2">2 km</option>
+            <option value="5">5 km</option>
+            <option value="10" selected>10 km</option>
+            <option value="25">25 km</option>
+          </select>
+
+          <select id="sortSelect" class="ctrl-select" aria-label="Ordenar por">
+            <option value="price" selected>Más baratas</option>
+            <option value="distance">Más cercanas</option>
+          </select>
+
+          <button type="button" class="toggle-chip" id="btn24h" aria-pressed="false">24h</button>
+        </div>
+
+        <div class="view-switcher" role="group" aria-label="Cambiar vista">
+          <button type="button" class="view-btn active" data-view="split">Mix</button>
+          <button type="button" class="view-btn" data-view="list">Lista</button>
+          <button type="button" class="view-btn" data-view="map">Mapa</button>
+        </div>
+      </div>
+    </header>
+
+    <!-- iPhone Install Hint (only shown on iOS Safari outside standalone mode) -->
+    <div class="ios-install-banner hidden" id="iosInstallBanner">
+      <div class="ios-install-text">
+        <strong>Instálala en tu iPhone:</strong> pulsa <span>Compartir</span> y luego <span>«Añadir a pantalla de inicio»</span>.
+      </div>
+      <button type="button" class="ios-install-close" id="btnDismissInstall" aria-label="Cerrar aviso">&times;</button>
+    </div>
+
+    <!-- Main Workspace (Map + List) -->
+    <main class="workspace">
+      <!-- Map Section -->
+      <section class="map-section" aria-label="Mapa de gasolineras">
+        <div id="map"></div>
+        <button type="button" class="search-area-btn hidden" id="btnSearchArea">
+          Buscar en esta zona
+        </button>
+      </section>
+
+      <!-- List Section -->
+      <section class="list-section" aria-label="Listado de gasolineras">
+        <!-- KPI Summary -->
+        <div class="stats-bar hidden" id="statsBar">
+          <div class="stat-item">
+            <span class="stat-label">Mínimo</span>
+            <strong class="stat-value stat-green" id="statMin">—</strong>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Media zona</span>
+            <strong class="stat-value" id="statAvg">—</strong>
+          </div>
+          <div class="stat-item">
+            <span class="stat-label">Estaciones</span>
+            <strong class="stat-value" id="statCount">0</strong>
+          </div>
+        </div>
+
+        <!-- Status / Error / Loading -->
+        <div class="status-box hidden" id="statusBox"></div>
+
+        <!-- Station Cards -->
+        <div class="stations-list" id="stationsList"></div>
+      </section>
+    </main>
+  </div>
+
+  <!-- Station Detail Bottom Sheet (mobile friendly) -->
+  <div class="sheet-backdrop hidden" id="sheetBackdrop"></div>
+  <aside class="detail-sheet hidden" id="detailSheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="sheet-handle"></div>
+    <div class="sheet-header">
+      <div>
+        <h2 id="sheetTitle">—</h2>
+        <p id="sheetAddress">—</p>
+      </div>
+      <button type="button" class="sheet-close" id="btnCloseSheet" aria-label="Cerrar">&times;</button>
+    </div>
+    <div class="sheet-body" id="sheetBody"></div>
+  </aside>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
