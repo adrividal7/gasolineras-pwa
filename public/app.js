@@ -13,6 +13,10 @@
 
   const DEFAULT_CENTER = { lat: 40.4168, lon: -3.7038 }; // Puerta del Sol, Madrid (fallback inicial)
   const STORAGE_KEY = 'gasolineras_prefs_v1';
+  const LAST_RESULT_KEY = 'gasolineras_last_result_v1';
+  const LAST_RESULT_MAX_AGE_MS = 6 * 60 * 60 * 1000; // 6 horas
+
+  let activeFetchController = null;
 
   const state = {
     lat: null,
@@ -232,16 +236,90 @@
     return 11;
   }
 
-  // Fetch stations from our fast API proxy
-  async function fetchStations(lat, lon, { fitMap = true } = {}) {
+  function formatUpdatedLabel(updatedAt) {
+    if (!updatedAt) return 'Precios oficiales MITECO';
+    const m = String(updatedAt).match(/^(\d{2}\/\d{2})\/\d{4}\s+(\d{2}:\d{2})/);
+    return m ? `Act. ${m[1]} · ${m[2]}` : `Act. ${updatedAt}`;
+  }
+
+  function saveLastResult(lat, lon, data) {
+    try {
+      localStorage.setItem(
+        LAST_RESULT_KEY,
+        JSON.stringify({
+          savedAt: Date.now(),
+          lat,
+          lon,
+          fuel: state.fuel,
+          radius: state.radius,
+          sort: state.sort,
+          only24h: state.only24h,
+          updatedAt: data.updatedAt || '',
+          stats: data.stats || null,
+          stations: data.stations || [],
+        })
+      );
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function restoreLastResult() {
+    try {
+      const raw = localStorage.getItem(LAST_RESULT_KEY);
+      if (!raw) return false;
+      const cached = JSON.parse(raw);
+      if (!cached || Date.now() - cached.savedAt > LAST_RESULT_MAX_AGE_MS) return false;
+      if (cached.fuel !== state.fuel || cached.radius !== state.radius || cached.only24h !== state.only24h) {
+        return false;
+      }
+      if (!Array.isArray(cached.stations) || cached.stations.length === 0) return false;
+
+      state.lat = cached.lat;
+      state.lon = cached.lon;
+      state.stations = cached.stations;
+      state.stats = cached.stats;
+
+      if (cached.updatedAt) {
+        updatedLabel.textContent = formatUpdatedLabel(cached.updatedAt);
+        updatedLabel.title = `Actualizado: ${cached.updatedAt}`;
+      }
+
+      updateRadiusCircle(cached.lat, cached.lon, state.radius);
+      if (map) {
+        state.programmaticMove = true;
+        map.setView([cached.lat, cached.lon], zoomForRadius(state.radius), { animate: false });
+      }
+      renderStats();
+      renderMarkers();
+      renderList();
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  // Fetch stations from our fast province-filtered API proxy
+  async function fetchStations(lat, lon, { fitMap = true, preserveList = false } = {}) {
+    if (activeFetchController) {
+      activeFetchController.abort();
+    }
+    const controller = new AbortController();
+    activeFetchController = controller;
+
     state.lat = lat;
     state.lon = lon;
     state.loading = true;
     btnSearchArea.classList.add('hidden');
     btnRefresh.classList.add('spinning');
 
-    setStatus('<strong>Buscando precios actualizados...</strong>Consultando estaciones cercanas.');
-    stationsList.innerHTML = '';
+    const keepVisible = preserveList && state.stations.length > 0;
+    if (keepVisible) {
+      updatedLabel.textContent = 'Actualizando...';
+    } else {
+      setStatus('<strong>Buscando precios actualizados...</strong>Consultando tu provincia.');
+      stationsList.innerHTML = '';
+    }
 
     updateRadiusCircle(lat, lon, state.radius);
     if (fitMap && map) {
@@ -249,9 +327,10 @@
       map.setView([lat, lon], zoomForRadius(state.radius), { animate: true });
     }
 
+    // Round to ~100m grid to maximize CDN edge cache hits
     const params = new URLSearchParams({
-      lat: lat.toFixed(6),
-      lon: lon.toFixed(6),
+      lat: lat.toFixed(3),
+      lon: lon.toFixed(3),
       fuel: state.fuel,
       radius: String(state.radius),
       sort: state.sort,
@@ -260,22 +339,25 @@
     });
 
     try {
-      const res = await fetch(`/api/gasolineras?${params.toString()}`);
+      const res = await fetch(`/api/gasolineras?${params.toString()}`, {
+        signal: controller.signal,
+      });
       const data = await res.json();
       if (!res.ok) {
         throw new Error(data?.error || `HTTP ${res.status}`);
       }
+      if (controller.signal.aborted) return;
 
       state.stations = data.stations || [];
       state.stats = data.stats || null;
       state.selectedId = null;
 
       if (data.updatedAt) {
-        const m = String(data.updatedAt).match(/^(\d{2}\/\d{2})\/\d{4}\s+(\d{2}:\d{2})/);
-        updatedLabel.textContent = m ? `Act. ${m[1]} · ${m[2]}` : `Act. ${data.updatedAt}`;
+        updatedLabel.textContent = formatUpdatedLabel(data.updatedAt);
         updatedLabel.title = `Actualizado: ${data.updatedAt}`;
       }
 
+      saveLastResult(lat, lon, data);
       renderStats();
       renderMarkers();
       renderList();
@@ -288,14 +370,20 @@
         setStatus('');
       }
     } catch (err) {
-      statsBar.classList.add('hidden');
+      if (err?.name === 'AbortError') return;
+      if (!keepVisible) {
+        statsBar.classList.add('hidden');
+      }
       setStatus(
         `<strong>No se pudieron cargar los precios</strong>${escapeHtml(err.message)}. Pulsa el botón de actualizar para reintentar.`,
         true
       );
     } finally {
-      state.loading = false;
-      btnRefresh.classList.remove('spinning');
+      if (activeFetchController === controller) {
+        activeFetchController = null;
+        state.loading = false;
+        btnRefresh.classList.remove('spinning');
+      }
     }
   }
 
@@ -471,14 +559,14 @@
     detailSheet.classList.add('hidden');
   }
 
-  // Geolocation (GPS)
-  function locateUser({ silentFallback = false } = {}) {
+  // Geolocation (fast Wi-Fi/cell triangulation first — ~150ms on iPhone)
+  function locateUser({ silentFallback = false, preserveList = false } = {}) {
     if (!navigator.geolocation) {
       setStatus(
         '<strong>Geolocalización no disponible</strong>Tu navegador no soporta GPS. Puedes buscar cualquier ciudad o código postal arriba.',
         true
       );
-      if (silentFallback) fetchStations(DEFAULT_CENTER.lat, DEFAULT_CENTER.lon);
+      if (silentFallback) fetchStations(DEFAULT_CENTER.lat, DEFAULT_CENTER.lon, { preserveList });
       return;
     }
 
@@ -494,7 +582,7 @@
         state.userLat = latitude;
         state.userLon = longitude;
         updateUserDot(latitude, longitude);
-        fetchStations(latitude, longitude, { fitMap: true });
+        fetchStations(latitude, longitude, { fitMap: true, preserveList });
       },
       (err) => {
         btnLocate.disabled = false;
@@ -513,14 +601,14 @@
           fetchStations(DEFAULT_CENTER.lat, DEFAULT_CENTER.lon, { fitMap: true }).then(() => {
             setStatus(`<strong>Mostrando Madrid por defecto</strong>${msg}`);
           });
-        } else {
+        } else if (!preserveList) {
           setStatus(`<strong>Sin acceso al GPS</strong>${msg}`, true);
         }
       },
       {
-        enableHighAccuracy: true,
-        timeout: 12000,
-        maximumAge: 60000,
+        enableHighAccuracy: false,
+        timeout: 8000,
+        maximumAge: silentFallback ? 300000 : 15000,
       }
     );
   }
@@ -568,7 +656,7 @@
 
     btnRefresh.addEventListener('click', () => {
       if (state.lat !== null && state.lon !== null) {
-        fetchStations(state.lat, state.lon, { fitMap: false });
+        fetchStations(state.lat, state.lon, { fitMap: false, preserveList: true });
       } else {
         locateUser({ silentFallback: true });
       }
@@ -586,7 +674,7 @@
       syncControlsUI();
       savePrefs();
       if (state.lat !== null && state.lon !== null) {
-        fetchStations(state.lat, state.lon, { fitMap: false });
+        fetchStations(state.lat, state.lon, { fitMap: false, preserveList: true });
       }
     });
 
@@ -594,15 +682,24 @@
       state.radius = Number(radiusSelect.value);
       savePrefs();
       if (state.lat !== null && state.lon !== null) {
-        fetchStations(state.lat, state.lon, { fitMap: true });
+        fetchStations(state.lat, state.lon, { fitMap: true, preserveList: true });
       }
     });
 
     sortSelect.addEventListener('change', () => {
       state.sort = sortSelect.value;
       savePrefs();
+      if (state.stations.length > 0) {
+        // Instant local re-sort (0ms), then sync with server in background
+        state.stations.sort((a, b) =>
+          state.sort === 'distance'
+            ? a.distanceKm - b.distanceKm || a.price - b.price
+            : a.price - b.price || a.distanceKm - b.distanceKm
+        );
+        renderList();
+      }
       if (state.lat !== null && state.lon !== null) {
-        fetchStations(state.lat, state.lon, { fitMap: false });
+        fetchStations(state.lat, state.lon, { fitMap: false, preserveList: true });
       }
     });
 
@@ -611,7 +708,7 @@
       syncControlsUI();
       savePrefs();
       if (state.lat !== null && state.lon !== null) {
-        fetchStations(state.lat, state.lon, { fitMap: false });
+        fetchStations(state.lat, state.lon, { fitMap: false, preserveList: true });
       }
     });
 
@@ -647,12 +744,13 @@
     }
   }
 
-  // Bootstrap
+  // Bootstrap: render cached result in 0ms while refreshing GPS + prices in background
   loadPrefs();
   syncControlsUI();
   initMap();
   bindEvents();
   checkIosInstallBanner();
   registerServiceWorker();
-  locateUser({ silentFallback: true });
+  const hadCache = restoreLastResult();
+  locateUser({ silentFallback: true, preserveList: hadCache });
 })();
