@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gasolineras-v2';
+const CACHE_NAME = 'gasolineras-v3';
 const APP_SHELL = [
   '/',
   '/index.html',

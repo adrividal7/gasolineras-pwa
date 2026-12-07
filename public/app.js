@@ -271,7 +271,9 @@
       state.selectedId = null;
 
       if (data.updatedAt) {
-        updatedLabel.textContent = `Actualizado: ${data.updatedAt}`;
+        const m = String(data.updatedAt).match(/^(\d{2}\/\d{2})\/\d{4}\s+(\d{2}:\d{2})/);
+        updatedLabel.textContent = m ? `Act. ${m[1]} · ${m[2]}` : `Act. ${data.updatedAt}`;
+        updatedLabel.title = `Actualizado: ${data.updatedAt}`;
       }
 
       renderStats();
