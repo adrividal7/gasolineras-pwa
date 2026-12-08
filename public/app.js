@@ -238,8 +238,12 @@
 
   function formatUpdatedLabel(updatedAt) {
     if (!updatedAt) return 'Precios oficiales MITECO';
-    const m = String(updatedAt).match(/^(\d{2}\/\d{2})\/\d{4}\s+(\d{2}:\d{2})/);
-    return m ? `Act. ${m[1]} · ${m[2]}` : `Act. ${updatedAt}`;
+    const m = String(updatedAt).match(/^(\d{1,2})\/(\d{1,2})\/\d{4}\s+(\d{1,2}):(\d{2})/);
+    if (!m) return `Act. ${updatedAt}`;
+    const dd = m[1].padStart(2, '0');
+    const mm = m[2].padStart(2, '0');
+    const hh = m[3].padStart(2, '0');
+    return `Act. ${dd}/${mm} · ${hh}:${m[4]}`;
   }
 
   function saveLastResult(lat, lon, data) {
@@ -737,10 +741,20 @@
     });
   }
 
-  // Register Service Worker for PWA installability
+  // Register Service Worker for PWA installability & auto-refresh on update
   function registerServiceWorker() {
     if ('serviceWorker' in navigator && window.isSecureContext) {
-      navigator.serviceWorker.register('/sw.js').catch(() => {});
+      const hadController = Boolean(navigator.serviceWorker.controller);
+      let reloading = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (hadController && !reloading) {
+          reloading = true;
+          window.location.reload();
+        }
+      });
+      navigator.serviceWorker.register('/sw.js').then((reg) => {
+        reg.update().catch(() => {});
+      }).catch(() => {});
     }
   }
 
