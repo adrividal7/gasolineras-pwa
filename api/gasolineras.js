@@ -162,8 +162,10 @@ async function fetchProvinceDataset(pid) {
         const timeout = setTimeout(() => controller.abort(), 14000);
         const response = await fetch(url, {
           headers: {
-            'User-Agent': 'Mozilla/5.0 (compatible; GasolinerasPWA/1.1)',
-            Accept: 'application/json',
+            'User-Agent':
+              'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Safari/537.36',
+            Accept: 'application/json, text/plain, */*',
+            'Accept-Language': 'es-ES,es;q=0.9',
           },
           signal: controller.signal,
         });
