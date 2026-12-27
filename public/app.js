@@ -241,17 +241,61 @@
     }
   }
 
-  // Initialize Leaflet Map
-  function initMap() {
+  const IGN_TILE_URL =
+    'https://www.ign.es/wmts/ign-base?layer=IGNBaseTodo&style=default&tilematrixset=GoogleMapsCompatible&Service=WMTS&Request=GetTile&Version=1.0.0&Format=image/jpeg&TileMatrix={z}&TileCol={x}&TileRow={y}';
+  const ESRI_TILE_URL =
+    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Street_Map/MapServer/tile/{z}/{y}/{x}';
+
+  // Initialize Leaflet Map (fast IGN España tiles + automatic Esri CDN fallback, no wasted Madrid tiles)
+  function initMap(initialCoords = null) {
     map = L.map('map', {
       zoomControl: false,
       attributionControl: true,
-    }).setView([DEFAULT_CENTER.lat, DEFAULT_CENTER.lon], 12);
+      preferCanvas: true,
+    });
 
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-    }).addTo(map);
+    let activeTileLayer = null;
+    let ignErrors = 0;
+    let usingFallbackTiles = false;
+
+    function attachTileLayer(url, attribution, maxNativeZoom) {
+      if (activeTileLayer) map.removeLayer(activeTileLayer);
+      activeTileLayer = L.tileLayer(url, {
+        maxNativeZoom,
+        maxZoom: 19,
+        updateWhenIdle: true,
+        updateWhenZooming: false,
+        keepBuffer: 4,
+        crossOrigin: true,
+        attribution,
+      });
+
+      if (!usingFallbackTiles) {
+        activeTileLayer.on('tileerror', () => {
+          ignErrors += 1;
+          if (ignErrors >= 4 && !usingFallbackTiles) {
+            usingFallbackTiles = true;
+            attachTileLayer(ESRI_TILE_URL, '&copy; Esri &amp; contributors', 18);
+          }
+        });
+        activeTileLayer.on('tileload', () => {
+          ignErrors = 0;
+        });
+      }
+
+      activeTileLayer.addTo(map);
+    }
+
+    attachTileLayer(
+      IGN_TILE_URL,
+      '&copy; <a href="https://www.ign.es">IGN España</a>',
+      18
+    );
+
+    if (initialCoords) {
+      state.programmaticMove = true;
+      map.setView([initialCoords.lat, initialCoords.lon], zoomForRadius(state.radius), { animate: false });
+    }
 
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     markersLayer = L.layerGroup().addTo(map);
@@ -271,8 +315,16 @@
     });
   }
 
+  function ensureMapView(lat, lon) {
+    if (map && !map._loaded) {
+      state.programmaticMove = true;
+      map.setView([lat, lon], zoomForRadius(state.radius), { animate: false });
+    }
+  }
+
   function updateUserDot(lat, lon) {
     if (!map) return;
+    ensureMapView(lat, lon);
     if (userMarker) {
       userMarker.setLatLng([lat, lon]);
     } else {
@@ -287,6 +339,7 @@
 
   function updateRadiusCircle(lat, lon, radiusKm) {
     if (!map) return;
+    ensureMapView(lat, lon);
     if (radiusCircle) {
       radiusCircle.setLatLng([lat, lon]);
       radiusCircle.setRadius(radiusKm * 1000);
@@ -589,11 +642,11 @@
       stationsList.innerHTML = '';
     }
 
-    updateRadiusCircle(lat, lon, state.radius);
-    if (fitMap && map) {
+    if (map && (fitMap || !map._loaded)) {
       state.programmaticMove = true;
-      map.setView([lat, lon], zoomForRadius(state.radius), { animate: true });
+      map.setView([lat, lon], zoomForRadius(state.radius), { animate: Boolean(map._loaded) });
     }
+    updateRadiusCircle(lat, lon, state.radius);
 
     try {
       let data;
@@ -1020,13 +1073,60 @@
     }
   }
 
-  // Bootstrap: render cached result in 0ms while refreshing GPS + prices in background
+  // Read ?lat=...&lon=... from URL (supports iOS Shortcuts with dot or Spanish comma decimals)
+  function getUrlCoords() {
+    try {
+      const qs = new URLSearchParams(window.location.search);
+      const rawLat = qs.get('lat');
+      const rawLon = qs.get('lon') || qs.get('lng');
+      if (!rawLat || !rawLon) return null;
+      const lat = Number.parseFloat(rawLat.replace(',', '.'));
+      const lon = Number.parseFloat(rawLon.replace(',', '.'));
+      if (Number.isFinite(lat) && Number.isFinite(lon) && Math.abs(lat) <= 90 && Math.abs(lon) <= 180) {
+        return { lat, lon };
+      }
+    } catch {
+      // ignore invalid URL params
+    }
+    return null;
+  }
+
+  function getSavedCoords() {
+    try {
+      const raw = localStorage.getItem(LAST_RESULT_KEY);
+      if (!raw) return null;
+      const cached = JSON.parse(raw);
+      if (typeof cached?.lat === 'number' && typeof cached?.lon === 'number') {
+        return { lat: cached.lat, lon: cached.lon };
+      }
+    } catch {
+      // ignore
+    }
+    return null;
+  }
+
+  // Bootstrap:
+  // 1) If launched with ?lat=&lon= (e.g. iOS Shortcut): jump straight there with 0 GPS popups
+  // 2) Else if we have a saved zone: show cached result in 0ms & refresh prices silently (0 GPS popups!)
+  // 3) First visit ever: request GPS once
   loadPrefs();
   syncControlsUI();
-  initMap();
+  const urlCoords = getUrlCoords();
+  const savedCoords = getSavedCoords();
+  initMap(urlCoords || savedCoords);
   bindEvents();
   checkIosInstallBanner();
   registerServiceWorker();
-  const hadCache = restoreLastResult();
-  locateUser({ silentFallback: true, preserveList: hadCache });
+
+  if (urlCoords) {
+    state.userLat = urlCoords.lat;
+    state.userLon = urlCoords.lon;
+    updateUserDot(urlCoords.lat, urlCoords.lon);
+    fetchStations(urlCoords.lat, urlCoords.lon, { fitMap: true, preserveList: false });
+  } else if (savedCoords) {
+    const hadCache = restoreLastResult();
+    fetchStations(savedCoords.lat, savedCoords.lon, { fitMap: !hadCache, preserveList: hadCache });
+  } else {
+    locateUser({ silentFallback: true, preserveList: false });
+  }
 })();

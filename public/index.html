@@ -18,9 +18,14 @@
   <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png" />
 
-  <!-- Leaflet Map (OpenStreetMap - 100% gratuito) -->
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
-  <link rel="stylesheet" href="/styles.css?v=7" />
+  <!-- Preconnect to map tiles, Leaflet CDN & MITECO for faster mobile load -->
+  <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin />
+  <link rel="preconnect" href="https://www.ign.es" crossorigin />
+  <link rel="preconnect" href="https://energia.serviciosmin.gob.es" crossorigin />
+
+  <!-- Leaflet Map (jsDelivr CDN + IGN España / Esri tiles - 100% gratuito) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css" />
+  <link rel="stylesheet" href="/styles.css?v=8" />
 </head>
 <body>
   <div class="app" id="app" data-view="split">
@@ -161,7 +166,7 @@
     <div class="sheet-body" id="sheetBody"></div>
   </aside>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
-  <script src="/app.js?v=7"></script>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script src="/app.js?v=8"></script>
 </body>
 </html>
