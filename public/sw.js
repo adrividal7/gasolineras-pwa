@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gasolineras-v6';
+const CACHE_NAME = 'gasolineras-v7';
 const STATIC_CACHE_PATHS = [
   '/manifest.webmanifest',
   '/icons/icon.svg',

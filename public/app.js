@@ -62,7 +62,7 @@
     '32': [41.795, 42.543, -8.276, -6.949],
     '33': [43.008, 43.638, -7.179, -4.527],
     '34': [41.756, 42.925, -4.996, -4.046],
-    '35': [27.723, 29.179, -15.826, -13.435],
+    '35': [27.723, 29.3, -15.826, -13.38],
     '36': [41.881, 42.823, -8.914, -7.912],
     '37': [40.311, 41.266, -6.855, -5.171],
     '38': [27.675, 28.862, -18.042, -16.179],
@@ -202,7 +202,7 @@
       if (!raw) return;
       const saved = JSON.parse(raw);
       if (saved.fuel && FUEL_LABELS[saved.fuel]) state.fuel = saved.fuel;
-      if ([2, 5, 10, 25].includes(Number(saved.radius))) state.radius = Number(saved.radius);
+      if ([2, 5, 10, 25, 50].includes(Number(saved.radius))) state.radius = Number(saved.radius);
       if (['price', 'distance'].includes(saved.sort)) state.sort = saved.sort;
       if (typeof saved.only24h === 'boolean') state.only24h = saved.only24h;
     } catch {
@@ -307,7 +307,8 @@
     if (radiusKm <= 2) return 14;
     if (radiusKm <= 5) return 13;
     if (radiusKm <= 10) return 12;
-    return 11;
+    if (radiusKm <= 25) return 11;
+    return 10;
   }
 
   function formatUpdatedLabel(updatedAt) {
